@@ -153,6 +153,9 @@ COL_TO_GB = "Flow (MW) To GB"
 COL_FROM_GB = "Flow (MW) From GB"
 COL_REASON_TO = "Reason For Restriction To GB"
 COL_REASON_FROM = "Reason For Restriction From GB"
+NTC_REQUIRED_COLS = (
+    COL_UPLOAD, COL_AUCTION, COL_PERIOD, COL_TO_GB, COL_FROM_GB, COL_REASON_TO, COL_REASON_FROM,
+)
 
 st.set_page_config(page_title="Interconnector NTC Dashboard", layout="wide")
 
@@ -161,13 +164,26 @@ st.set_page_config(page_title="Interconnector NTC Dashboard", layout="wide")
 # Data loading
 # ---------------------------------------------------------------------------
 @st.cache_data(ttl=300, show_spinner=False)
-def load_data(url: str) -> pd.DataFrame:
+def load_data(url: str, required_cols: tuple = ()) -> pd.DataFrame:
     """Download and parse a live CSV. Cached for 5 minutes; the sidebar
-    'Refresh now' button clears this cache on demand."""
+    'Refresh now' button clears this cache on demand.
+
+    If required_cols are given and any are missing, raises an error that says
+    what was actually received (columns and the start of the response), so a
+    bad download is easy to diagnose. Errors are never cached by Streamlit, so
+    a bad response can't stick around."""
     resp = requests.get(url, timeout=30)
     resp.raise_for_status()
-    df = pd.read_csv(io.StringIO(resp.text))
-    df.columns = [c.strip() for c in df.columns]
+    text = resp.text.lstrip("\ufeff")  # drop a byte-order mark if present
+    df = pd.read_csv(io.StringIO(text))
+    df.columns = [str(c).strip() for c in df.columns]
+    missing = [c for c in required_cols if c not in df.columns]
+    if missing:
+        raise ValueError(
+            f"Download is missing expected column(s) {missing}. "
+            f"Columns received: {list(df.columns)[:8]}. "
+            f"Start of response: {text[:150]!r}"
+        )
     return df
 
 
@@ -490,7 +506,7 @@ if dataset_name == ALL_LABEL:
         cfg = DATASETS[name]
         try:
             with st.spinner(f"Fetching {name}..."):
-                raw = load_data(cfg["csv_url"])
+                raw = load_data(cfg["csv_url"], NTC_REQUIRED_COLS)
             per_interconnector_raw[name] = prepare_data(raw)
         except Exception as e:
             fetch_errors.append(f"{name}: {e}")
@@ -813,7 +829,7 @@ st.title(f"{dataset_name} Net Transfer Capacity — Live Dashboard")
 
 try:
     with st.spinner("Fetching latest data..."):
-        raw_df = load_data(dataset_cfg["csv_url"])
+        raw_df = load_data(dataset_cfg["csv_url"], NTC_REQUIRED_COLS)
 except Exception as e:
     st.error(f"Couldn't fetch data from NESO: {e}")
     st.stop()
