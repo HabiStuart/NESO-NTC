@@ -157,6 +157,16 @@ NTC_REQUIRED_COLS = (
     COL_UPLOAD, COL_AUCTION, COL_PERIOD, COL_TO_GB, COL_FROM_GB, COL_REASON_TO, COL_REASON_FROM,
 )
 
+# NESO renamed four of the NTC headers (dropped the brackets/ampersand). The
+# rest of this script uses the original names above, so translate the new
+# headers to them on load. Files with the original headers still work too.
+HEADER_ALIASES = {
+    "Data Upload Time GMT": COL_UPLOAD,
+    "Operational Period Start Date and Time GMT": COL_PERIOD,
+    "Flow in MW To GB": COL_TO_GB,
+    "Flow in MW From GB": COL_FROM_GB,
+}
+
 st.set_page_config(page_title="Interconnector NTC Dashboard", layout="wide")
 
 
@@ -177,6 +187,7 @@ def load_data(url: str, required_cols: tuple = ()) -> pd.DataFrame:
     text = resp.text.lstrip("\ufeff")  # drop a byte-order mark if present
     df = pd.read_csv(io.StringIO(text))
     df.columns = [str(c).strip() for c in df.columns]
+    df = df.rename(columns=HEADER_ALIASES)
     missing = [c for c in required_cols if c not in df.columns]
     if missing:
         raise ValueError(
